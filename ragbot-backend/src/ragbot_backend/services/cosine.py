@@ -1,20 +1,40 @@
 import numpy as np
+from typing import Sequence
 
-# Suppose 'stored_chunks' is a list of dicts: [{"text": "...", "vector": [...]}, ...]
-# And 'question_vec' is the embedding list for the user's question
 
-def cosine_similarity(vec_a, vec_b):
-    return np.dot(vec_a, vec_b) / (np.linalg.norm(vec_a) * np.linalg.norm(vec_b))
+def cosine_similarity(vec_a: Sequence[float], vec_b: Sequence[float]) -> float:
+    vector_a = np.asarray(vec_a, dtype=np.float64)
+    vector_b = np.asarray(vec_b, dtype=np.float64)
+    denominator = np.linalg.norm(vector_a) * np.linalg.norm(vector_b)
+    if denominator == 0:
+        return 0.0
+    return float(np.dot(vector_a, vector_b) / denominator)
 
-# Step 2: Score every chunk against the question
-scored_chunks = []
-for chunk in stored_chunks:
-    score = cosine_similarity(question_vec, chunk["vector"])
-    scored_chunks.append((score, chunk["text"]))
 
-# Sort highest score first and grab the top 3
-scored_chunks.sort(reverse=True, key=lambda x: x[0])
-top_3_texts = [text for score, text in scored_chunks[:3]]
+def cosine_scores(
+    query_embedding: Sequence[float],
+    chunk_embeddings: Sequence[Sequence[float]],
+    document_count: int,
+) -> np.ndarray:
+    query_vector = np.asarray(query_embedding, dtype=np.float64)
+    document_vectors = np.asarray(chunk_embeddings, dtype=np.float64)
+    if (
+        document_vectors.ndim != 2
+        or document_vectors.shape[0] != document_count
+        or document_vectors.shape[1] != query_vector.size
+    ):
+        raise RuntimeError("Embedding model returned inconsistent vector dimensions.")
 
-# Step 3: Join those 3 plain texts together to send to Ollama
-context = "\n\n".join(top_3_texts)
+    query_norm = np.linalg.norm(query_vector)
+    document_norms = np.linalg.norm(document_vectors, axis=1)
+    denominator = document_norms * query_norm
+    return np.divide(
+        document_vectors @ query_vector,
+        denominator,
+        out=np.zeros(document_count, dtype=np.float64),
+        where=denominator != 0,
+    )
+
+
+_cosine_similarity = cosine_similarity
+_cosine_scores = cosine_scores

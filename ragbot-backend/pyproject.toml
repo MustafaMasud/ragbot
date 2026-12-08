@@ -6,9 +6,12 @@ readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
     "fastapi[standard]>=0.165.0",
+    "langchain>=1.5.2",
+    "langchain-ollama>=1.2.0",
     "numpy>=2.5.5",
     "ollama>=0.6.5",
     "pydantic>=2.14.4",
+    "pypdf>=5.0.0",
     "python-multipart>=0.0.20",
 ]
 

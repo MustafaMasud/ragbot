@@ -15,7 +15,7 @@ const api = axios.create({
   baseURL: import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000',
 })
 
-const supportedExtensions = ['pdf', 'doc', 'docx', 'txt', 'md']
+const supportedExtensions = ['pdf']
 const suggestedQuestions = [
   'What are the key takeaways?',
   'Can you summarize this for me?',
@@ -39,11 +39,16 @@ function getErrorMessage(error: unknown) {
 async function readChatStream(
   stream: ReadableStream<Uint8Array>,
   onText: (text: string) => void,
+  signal?: AbortSignal,
 ) {
   const reader = stream.getReader()
   const decoder = new TextDecoder()
   let buffer = ''
   let responseText = ''
+  const cancelReader = () => {
+    void reader.cancel()
+  }
+  signal?.addEventListener('abort', cancelReader, { once: true })
 
   const processEvent = (event: string) => {
     const data = event
@@ -78,6 +83,9 @@ async function readChatStream(
 
   try {
     while (true) {
+      if (signal?.aborted) {
+        throw new DOMException('The request was aborted.', 'AbortError')
+      }
       const { done, value } = await reader.read()
       buffer += decoder.decode(value, { stream: !done })
 
@@ -96,6 +104,7 @@ async function readChatStream(
       }
     }
   } finally {
+    signal?.removeEventListener('abort', cancelReader)
     reader.releaseLock()
   }
 }
@@ -104,16 +113,21 @@ function App() {
   const [messages, setMessages] = useState<Message[]>([])
   const [draft, setDraft] = useState('')
   const [selectedFile, setSelectedFile] = useState<File | null>(null)
+  const [threadId, setThreadId] = useState(() => crypto.randomUUID())
   const [stage, setStage] = useState<RequestStage>(null)
   const [error, setError] = useState<string | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const endOfMessagesRef = useRef<HTMLDivElement>(null)
+  const abortControllerRef = useRef<AbortController | null>(null)
+  const requestInFlightRef = useRef(false)
 
   const isBusy = stage !== null
 
   useEffect(() => {
     endOfMessagesRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
   }, [messages, stage, error])
+
+  useEffect(() => () => abortControllerRef.current?.abort(), [])
 
   const addMessage = (role: Message['role'], text: string) => {
     const id = crypto.randomUUID()
@@ -126,42 +140,58 @@ function App() {
     if (fileInputRef.current) fileInputRef.current.value = ''
   }
 
+  const startNewChat = () => {
+    setMessages([])
+    setDraft('')
+    setError(null)
+    clearSelectedFile()
+    setThreadId(crypto.randomUUID())
+  }
+
   const handleFileChange = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0]
     if (!file) return
 
     const extension = file.name.split('.').pop()?.toLowerCase()
     if (!extension || !supportedExtensions.includes(extension)) {
-      setError('Choose a PDF, DOC, DOCX, TXT, or MD file.')
+      setError('Choose a PDF file.')
       event.target.value = ''
       return
     }
 
+    if (messages.length > 0) startNewChat()
     setError(null)
     setSelectedFile(file)
   }
 
   const handleSend = async (messageText: string) => {
     const question = messageText.trim()
-    if (!question || isBusy) return
+    if (!question || requestInFlightRef.current) return
+    requestInFlightRef.current = true
 
     const fileToUpload = selectedFile
     const formData = new FormData()
     formData.append('prompt', question)
+    formData.append('thread_id', threadId)
     if (fileToUpload) formData.append('file', fileToUpload)
+
+    let userMessageId: string | null = null
+    let assistantMessageId: string | null = null
+    let responseText = ''
 
     setError(null)
     setDraft('')
-    addMessage('user', question)
+    userMessageId = addMessage('user', question)
     setStage('thinking')
+    const abortController = new AbortController()
+    abortControllerRef.current = abortController
 
-    let assistantMessageId: string | null = null
-    let responseText = ''
     try {
-      const { data } = await api.post<ReadableStream<Uint8Array>>('/chat', formData, {
+      const { data } = await api.post<ReadableStream<Uint8Array>>('/chat/agent', formData, {
         adapter: 'fetch',
         headers: { Accept: 'text/event-stream' },
         responseType: 'stream',
+        signal: abortController.signal,
       })
 
       if (!data || typeof data.getReader !== 'function') {
@@ -179,21 +209,46 @@ function App() {
               : message,
           ),
         )
-      })
+      }, abortController.signal)
 
       if (!responseText.trim()) {
         throw new Error('The chat service returned an empty response.')
       }
-      if (fileToUpload) clearSelectedFile()
     } catch (requestError) {
+      const wasAborted =
+        abortController.signal.aborted ||
+        axios.isCancel(requestError) ||
+        (requestError instanceof DOMException && requestError.name === 'AbortError')
+
+      if (wasAborted) {
+        setMessages((current) =>
+          current.filter(
+            (message) =>
+              message.id !== userMessageId &&
+              message.id !== assistantMessageId,
+          ),
+        )
+        setDraft(question)
+        setError(null)
+        return
+      }
+
       if (assistantMessageId && !responseText) {
         setMessages((current) => current.filter((message) => message.id !== assistantMessageId))
       }
       setDraft(question)
       setError(`Couldn't get a response: ${getErrorMessage(requestError)}`)
     } finally {
+      requestInFlightRef.current = false
+      if (abortControllerRef.current === abortController) {
+        abortControllerRef.current = null
+      }
       setStage(null)
     }
+  }
+
+  const abortRequest = () => {
+    abortControllerRef.current?.abort()
   }
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
@@ -225,6 +280,14 @@ function App() {
           <span className="status-dot" />
           Your AI workspace
         </div>
+        <button
+          className="new-chat-button"
+          disabled={isBusy}
+          onClick={startNewChat}
+          type="button"
+        >
+          New chat
+        </button>
       </header>
 
       <section className="chat-panel" aria-label="Chat with Ragbot">
@@ -294,7 +357,10 @@ function App() {
           {selectedFile && (
             <div className="context-indicator">
               <span className="context-icon" aria-hidden="true">✓</span>
-              <span>Attaching <strong>{selectedFile.name}</strong> to your next message</span>
+              <span>
+                Using <strong>{selectedFile.name}</strong> for this chat. Changing
+                documents starts a new chat.
+              </span>
             </div>
           )}
           {error && messages.length === 0 && <p className="error-notice" role="alert">{error}</p>}
@@ -324,7 +390,7 @@ function App() {
             />
             <div className="composer-actions">
               <input
-                accept=".pdf,.doc,.docx,.txt,.md"
+                accept=".pdf"
                 className="sr-only"
                 onChange={handleFileChange}
                 ref={fileInputRef}
@@ -346,13 +412,17 @@ function App() {
                 </button>
               </div>
               <button
-                aria-label="Send message"
+                aria-label={isBusy ? 'Stop response' : 'Send message'}
                 className="send-button"
-                disabled={isBusy || (!draft.trim() && !selectedFile)}
-                type="submit"
+                disabled={!isBusy && (!draft.trim() && !selectedFile)}
+                onClick={isBusy ? abortRequest : undefined}
+                title={isBusy ? 'Stop response' : 'Send message'}
+                type={isBusy ? 'button' : 'submit'}
               >
                 {isBusy ? (
-                  <span className="send-spinner" aria-hidden="true" />
+                  <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                    <rect x="7" y="7" width="10" height="10" rx="1.5" />
+                  </svg>
                 ) : (
                   <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
                     <path d="M12 19V5m-6 6 6-6 6 6" />

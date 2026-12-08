@@ -1,75 +1,71 @@
-# React + TypeScript + Vite
+# RagBot Frontend
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+RagBot is a document-grounded chat interface for asking questions and getting
+answers from PDF documents. The React application lets users attach a PDF,
+enter a question, and receive a streamed response from the RagBot API.
 
-Currently, two official plugins are available:
+The frontend works with the FastAPI backend in `ragbot-backend`. The backend
+extracts text from PDFs, retrieves relevant passages, and uses a local Ollama
+model to generate grounded answers.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+## Features
 
-## React Compiler
+- Upload a PDF and ask questions about it
+- Ask general questions through the chat endpoint
+- Receive responses as server-sent event streams
+- Suggested prompts and a responsive chat interface
+- PDF validation for the `.pdf` file extension
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+## Requirements
 
-## Expanding the ESLint configuration
+- Node.js and npm
+- The RagBot backend running locally
+- Ollama with the models used by the backend
 
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
+See `../ragbot-backend/README.md` for backend setup and Ollama model details.
 
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
+## Start the application
 
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
+From the repository root, start the backend:
 
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-
+```bash
+cd ragbot-backend
+uv sync
+ollama pull llama3.2
+ollama pull nomic-embed-text
+uv run uvicorn ragbot_backend:app --app-dir src --reload
 ```
 
-You can also install [eslint-plugin-react-x](https://npmx.dev/package/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://npmx.dev/package/eslint-plugin-react-dom) for React-specific lint rules:
+In a second terminal, start the frontend:
 
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
+```bash
+cd ragbot-frontend
+npm install
+npm run dev
+```
 
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+Open `http://localhost:8080`. The API is expected at `http://localhost:8000`.
 
+## API configuration
+
+Copy the example environment file and change the API URL if needed:
+
+```bash
+cp .env.example .env
+```
+
+```dotenv
+VITE_API_BASE_URL=http://localhost:8000
+```
+
+The frontend sends chat requests to `POST /chat/agent`. Restart the Vite
+development server after changing `.env`.
+
+## Available scripts
+
+```bash
+npm run dev      # Start the Vite development server on port 8080
+npm run build    # Type-check and create a production build
+npm run lint     # Run ESLint
+npm run preview  # Preview the production build
 ```

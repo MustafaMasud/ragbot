@@ -65,6 +65,28 @@
   letter-spacing: 0.1px;
 }
 
+.new-chat-button {
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: white;
+  color: #625f59;
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  transition: border-color 150ms ease, background 150ms ease;
+}
+
+.new-chat-button:hover:not(:disabled) {
+  border-color: #b8bdad;
+  background: #fbfaf8;
+}
+
+.new-chat-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
 .status-dot {
   width: 7px;
   height: 7px;
@@ -470,6 +492,11 @@
   stroke-width: 2;
 }
 
+.send-button rect {
+  fill: currentColor;
+  stroke: none;
+}
+
 .send-spinner {
   width: 14px;
   height: 14px;
@@ -528,6 +555,10 @@
   .topbar {
     height: 63px;
     padding: 0 18px;
+  }
+
+  .topbar-note {
+    display: none;
   }
 
   .chat-panel {

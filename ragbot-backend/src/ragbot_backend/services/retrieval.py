@@ -5,18 +5,16 @@ from ollama import AsyncClient
 from pypdf import PdfReader
 from pypdf.errors import PdfReadError
 
+from ragbot_backend.config import settings
+
 from .bm25 import bm25_scores
 from .cosine import cosine_scores
 from .ranking import rank_chunks
 
 
-EMBEDDING_MODEL = "nomic-embed-text"
 NO_RELEVANT_CONTEXT = (
     "I couldn't find relevant information in the uploaded PDF to answer that question."
 )
-CHUNK_SIZE = 1200
-CHUNK_OVERLAP = 200
-EMBEDDING_BATCH_SIZE = 32
 
 
 @dataclass(frozen=True)
@@ -31,7 +29,7 @@ def _split_page(text: str, page: int) -> list[TextChunk]:
     start = 0
 
     while start < len(normalized_text):
-        end = min(start + CHUNK_SIZE, len(normalized_text))
+        end = min(start + settings.pdf_chunk_size, len(normalized_text))
         if end < len(normalized_text):
             boundary = normalized_text.rfind(" ", start, end)
             if boundary > start:
@@ -43,7 +41,7 @@ def _split_page(text: str, page: int) -> list[TextChunk]:
 
         if end == len(normalized_text):
             break
-        start = max(start + 1, end - CHUNK_OVERLAP)
+        start = max(start + 1, end - settings.pdf_chunk_overlap)
 
     return chunks
 
@@ -84,10 +82,10 @@ class PDFRetriever:
         client = AsyncClient()
         embeddings = []
         try:
-            for start in range(0, len(chunks), EMBEDDING_BATCH_SIZE):
-                batch = chunks[start : start + EMBEDDING_BATCH_SIZE]
+            for start in range(0, len(chunks), settings.pdf_embedding_batch_size):
+                batch = chunks[start : start + settings.pdf_embedding_batch_size]
                 response = await client.embed(
-                    model=EMBEDDING_MODEL,
+                    model=settings.ollama_embedding_model,
                     input=[chunk.text for chunk in batch],
                 )
                 embeddings.extend(response.embeddings)
@@ -99,10 +97,15 @@ class PDFRetriever:
 
         return cls(chunks=chunks, embeddings=embeddings)
 
-    async def search(self, query: str, limit: int = 4) -> str:
+    async def search(
+        self, query: str, limit: int = settings.pdf_result_limit
+    ) -> str:
         client = AsyncClient()
         try:
-            response = await client.embed(model=EMBEDDING_MODEL, input=query)
+            response = await client.embed(
+                model=settings.ollama_embedding_model,
+                input=query,
+            )
         finally:
             await client.close()
 

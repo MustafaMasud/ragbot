@@ -10,8 +10,10 @@ dependencies = [
     "langchain-ollama>=1.2.0",
     "numpy>=2.5.5",
     "ollama>=0.6.5",
+    "pinecone>=10.3.0",
     "pydantic>=2.14.4",
     "pypdf>=5.0.0",
+    "python-dotenv>=1.2.4",
     "python-multipart>=0.0.20",
 ]
 

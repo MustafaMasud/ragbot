@@ -29,6 +29,10 @@ require the lockfile to be up to date (for example, in CI), use:
 uv sync --locked
 ```
 
+Copy `.env.example` to `.env` and set `PINECONE_API_KEY`. Runtime model,
+Pinecone, and PDF retrieval settings are loaded from `.env`; environment
+variables already set by the deployment take precedence.
+
 Download the Ollama models used for chat and PDF embeddings:
 
 ```bash
@@ -83,7 +87,10 @@ within the constraints in `pyproject.toml`.
 ## API
 
 - `GET /` — health check.
-- `POST /chat` — streams a chat response. Send `prompt` as form data.
+- `POST /chat/pinecone` — streams an answer grounded in the configured Pinecone
+  index. Send `prompt` as form data. The endpoint searches the configured text
+  field with full-text and dense scoring, then combines both ranked lists with
+  reciprocal rank fusion.
 - `POST /chat/agent` — streams an agent response. Send `prompt` as form data
   and optionally attach a PDF in the `file` field. Supply the same optional
   `thread_id` UUID on each request to continue a conversation; start a new

@@ -5,6 +5,8 @@ from typing import Sequence
 
 import numpy as np
 
+from ragbot_backend.config import settings
+
 
 TOKEN_PATTERN = re.compile(r"\w+", re.UNICODE)
 
@@ -24,8 +26,8 @@ def bm25_scores(query: str, chunks: Sequence[object]) -> np.ndarray:
 
     average_length = sum(map(len, document_terms)) / document_count
     scores = np.zeros(document_count, dtype=np.float64)
-    k1 = 1.5
-    b = 0.75
+    k1 = settings.bm25_k1
+    b = settings.bm25_b
 
     if average_length == 0:
         return scores

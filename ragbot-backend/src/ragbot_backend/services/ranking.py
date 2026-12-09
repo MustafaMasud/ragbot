@@ -2,11 +2,10 @@ from typing import Sequence
 
 import numpy as np
 
+from ragbot_backend.config import settings
+
 from .bm25 import bm25_scores
 from .cosine import cosine_scores
-
-
-MIN_COSINE_SIMILARITY = 0.35
 
 
 def normalize_scores(scores: np.ndarray) -> np.ndarray:
@@ -23,7 +22,7 @@ def rank_chunks(
     query_embedding: Sequence[float],
     chunk_embeddings: Sequence[Sequence[float]],
     limit: int,
-    min_cosine_similarity: float = MIN_COSINE_SIMILARITY,
+    min_cosine_similarity: float = settings.pdf_min_cosine_similarity,
 ) -> list[tuple[object, float]]:
     if not chunks:
         return []
@@ -34,8 +33,12 @@ def rank_chunks(
         chunk_embeddings=chunk_embeddings,
         document_count=len(chunks),
     )
-    hybrid_scores = 0.5 * normalize_scores(bm25_scores_for_chunks)
-    hybrid_scores += 0.5 * normalize_scores(cosine_scores_for_chunks)
+    hybrid_scores = settings.pdf_bm25_weight * normalize_scores(
+        bm25_scores_for_chunks
+    )
+    hybrid_scores += settings.pdf_cosine_weight * normalize_scores(
+        cosine_scores_for_chunks
+    )
 
     eligible_indices = [
         index

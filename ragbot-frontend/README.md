@@ -10,8 +10,8 @@ model to generate grounded answers.
 
 ## Features
 
-- Upload a PDF and ask questions about it
-- Ask general questions through the chat endpoint
+- Ask questions about existing indexed documents with Pinecone
+- Upload a PDF and ask questions about it with Agent
 - Receive responses as server-sent event streams
 - Suggested prompts and a responsive chat interface
 - PDF validation for the `.pdf` file extension
@@ -58,8 +58,12 @@ cp .env.example .env
 VITE_API_BASE_URL=http://localhost:8000
 ```
 
-The frontend sends chat requests to `POST /chat/agent`. Restart the Vite
-development server after changing `.env`.
+Choose Pinecone to search documents already indexed by the backend, or Agent to
+ask questions about an uploaded PDF. Agent mode requires a PDF for every
+question; switching modes prompts for confirmation and starts a new chat,
+clearing messages and any attached PDF. The frontend sends requests to
+`POST /chat/pinecone` or `POST /chat/agent` based on the selected mode. Restart
+the Vite development server after changing `.env`.
 
 ## Available scripts
 

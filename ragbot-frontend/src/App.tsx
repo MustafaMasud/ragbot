@@ -10,6 +10,7 @@ type Message = {
 }
 
 type RequestStage = 'thinking' | 'streaming' | null
+type ChatMode = 'pinecone' | 'agent'
 
 const api = axios.create({
   baseURL: import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000',
@@ -17,8 +18,6 @@ const api = axios.create({
 
 const supportedExtensions = ['pdf']
 const suggestedQuestions = [
-  'What are the key takeaways?',
-  'Can you summarize this for me?',
   'What should I know before getting started?',
 ]
 
@@ -110,6 +109,8 @@ async function readChatStream(
 }
 
 function App() {
+  const [mode, setMode] = useState<ChatMode>('pinecone')
+  const [pendingMode, setPendingMode] = useState<ChatMode | null>(null)
   const [messages, setMessages] = useState<Message[]>([])
   const [draft, setDraft] = useState('')
   const [selectedFile, setSelectedFile] = useState<File | null>(null)
@@ -117,6 +118,7 @@ function App() {
   const [stage, setStage] = useState<RequestStage>(null)
   const [error, setError] = useState<string | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const modeDialogRef = useRef<HTMLDialogElement>(null)
   const endOfMessagesRef = useRef<HTMLDivElement>(null)
   const abortControllerRef = useRef<AbortController | null>(null)
   const requestInFlightRef = useRef(false)
@@ -128,6 +130,14 @@ function App() {
   }, [messages, stage, error])
 
   useEffect(() => () => abortControllerRef.current?.abort(), [])
+
+  useEffect(() => {
+    const dialog = modeDialogRef.current
+    if (!dialog) return
+
+    if (pendingMode && !dialog.open) dialog.showModal()
+    if (!pendingMode && dialog.open) dialog.close()
+  }, [pendingMode])
 
   const addMessage = (role: Message['role'], text: string) => {
     const id = crypto.randomUUID()
@@ -146,6 +156,18 @@ function App() {
     setError(null)
     clearSelectedFile()
     setThreadId(crypto.randomUUID())
+  }
+
+  const handleModeChange = (nextMode: ChatMode) => {
+    if (nextMode === mode || isBusy) return
+    setPendingMode(nextMode)
+  }
+
+  const confirmModeChange = () => {
+    if (!pendingMode) return
+    setMode(pendingMode)
+    startNewChat()
+    setPendingMode(null)
   }
 
   const handleFileChange = (event: ChangeEvent<HTMLInputElement>) => {
@@ -167,13 +189,19 @@ function App() {
   const handleSend = async (messageText: string) => {
     const question = messageText.trim()
     if (!question || requestInFlightRef.current) return
+    if (mode === 'agent' && !selectedFile) {
+      setError('Add a PDF before asking a question in Agent mode.')
+      return
+    }
     requestInFlightRef.current = true
 
     const fileToUpload = selectedFile
     const formData = new FormData()
     formData.append('prompt', question)
-    formData.append('thread_id', threadId)
-    if (fileToUpload) formData.append('file', fileToUpload)
+    if (mode === 'agent') {
+      formData.append('thread_id', threadId)
+      if (fileToUpload) formData.append('file', fileToUpload)
+    }
 
     let userMessageId: string | null = null
     let assistantMessageId: string | null = null
@@ -187,7 +215,8 @@ function App() {
     abortControllerRef.current = abortController
 
     try {
-      const { data } = await api.post<ReadableStream<Uint8Array>>('/chat/agent', formData, {
+      const endpoint = mode === 'agent' ? '/chat/agent' : '/chat/pinecone'
+      const { data } = await api.post<ReadableStream<Uint8Array>>(endpoint, formData, {
         adapter: 'fetch',
         headers: { Accept: 'text/event-stream' },
         responseType: 'stream',
@@ -274,7 +303,7 @@ function App() {
               <path d="m26 24 2.5 2.5" />
             </svg>
           </span>
-          <span>ragbot</span>
+          <span>Mustafa's Ragbot</span>
         </a>
         <div className="topbar-note">
           <span className="status-dot" />
@@ -291,6 +320,36 @@ function App() {
       </header>
 
       <section className="chat-panel" aria-label="Chat with Ragbot">
+        <dialog
+          aria-describedby="mode-dialog-description"
+          aria-labelledby="mode-dialog-title"
+          className="mode-dialog"
+          onCancel={() => setPendingMode(null)}
+          ref={modeDialogRef}
+        >
+          <h2 id="mode-dialog-title">Switch chat mode?</h2>
+          <p id="mode-dialog-description">
+            Switching to {pendingMode === 'pinecone' ? 'Pinecone' : 'Agent'} starts a new chat.
+            Your messages and attached PDF will be cleared.
+          </p>
+          <div className="mode-dialog-actions">
+            <button
+              autoFocus
+              className="mode-dialog-button mode-dialog-cancel"
+              onClick={() => setPendingMode(null)}
+              type="button"
+            >
+              Cancel
+            </button>
+            <button
+              className="mode-dialog-button mode-dialog-confirm"
+              onClick={confirmModeChange}
+              type="button"
+            >
+              Switch and start new chat
+            </button>
+          </div>
+        </dialog>
         <div className="conversation">
           {messages.length === 0 ? (
             <div className="welcome">
@@ -311,6 +370,7 @@ function App() {
                 {suggestedQuestions.map((question) => (
                   <button
                     className="suggestion"
+                    disabled={isBusy || (mode === 'agent' && !selectedFile)}
                     key={question}
                     onClick={() => void handleSend(question)}
                     type="button"
@@ -354,6 +414,33 @@ function App() {
         </div>
 
         <div className="composer-wrap">
+          <div className="chat-mode">
+            <div className="mode-selector" role="group" aria-label="Chat mode">
+              <button
+                aria-pressed={mode === 'pinecone'}
+                className={mode === 'pinecone' ? 'mode-option active' : 'mode-option'}
+                disabled={isBusy}
+                onClick={() => handleModeChange('pinecone')}
+                type="button"
+              >
+                Pinecone
+              </button>
+              <button
+                aria-pressed={mode === 'agent'}
+                className={mode === 'agent' ? 'mode-option active' : 'mode-option'}
+                disabled={isBusy}
+                onClick={() => handleModeChange('agent')}
+                type="button"
+              >
+                Agent
+              </button>
+            </div>
+            <p>
+              {mode === 'pinecone'
+                ? 'Search documents already in the knowledge base.'
+                : 'Attach a PDF to ask questions about it.'}
+            </p>
+          </div>
           {selectedFile && (
             <div className="context-indicator">
               <span className="context-icon" aria-hidden="true">✓</span>
@@ -384,37 +471,48 @@ function App() {
               id="chat-message"
               onChange={(event) => setDraft(event.target.value)}
               onKeyDown={handleComposerKeyDown}
-              placeholder="Ask anything..."
+              placeholder={
+                mode === 'agent'
+                  ? 'Ask a question about your PDF...'
+                  : 'Ask about the indexed documents...'
+              }
               rows={1}
               value={draft}
             />
             <div className="composer-actions">
-              <input
-                accept=".pdf"
-                className="sr-only"
-                onChange={handleFileChange}
-                ref={fileInputRef}
-                type="file"
-              />
+              {mode === 'agent' && (
+                <input
+                  accept=".pdf"
+                  className="sr-only"
+                  onChange={handleFileChange}
+                  ref={fileInputRef}
+                  type="file"
+                />
+              )}
               <div className="composer-tools">
-                <button
-                  aria-label="Choose a document"
-                  className="icon-button attach-button"
-                  disabled={isBusy}
-                  onClick={() => fileInputRef.current?.click()}
-                  title="Add a document"
-                  type="button"
-                >
-                  <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                    <path d="m9 12.5 6.7-6.7a3 3 0 0 1 4.2 4.2l-8.5 8.5a5 5 0 0 1-7.1-7.1l8.5-8.5" />
-                  </svg>
-                  <span>Add document</span>
-                </button>
+                {mode === 'agent' && (
+                  <button
+                    aria-label="Choose a PDF"
+                    className="icon-button attach-button"
+                    disabled={isBusy}
+                    onClick={() => fileInputRef.current?.click()}
+                    title="Add a PDF"
+                    type="button"
+                  >
+                    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                      <path d="m9 12.5 6.7-6.7a3 3 0 0 1 4.2 4.2l-8.5 8.5a5 5 0 0 1-7.1-7.1l8.5-8.5" />
+                    </svg>
+                    <span>Add PDF</span>
+                  </button>
+                )}
               </div>
               <button
                 aria-label={isBusy ? 'Stop response' : 'Send message'}
                 className="send-button"
-                disabled={!isBusy && (!draft.trim() && !selectedFile)}
+                disabled={
+                  !isBusy &&
+                  (!draft.trim() || (mode === 'agent' && !selectedFile))
+                }
                 onClick={isBusy ? abortRequest : undefined}
                 title={isBusy ? 'Stop response' : 'Send message'}
                 type={isBusy ? 'button' : 'submit'}

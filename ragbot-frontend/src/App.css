@@ -201,6 +201,17 @@
   background: white;
 }
 
+.suggestion:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.suggestion:disabled:hover {
+  transform: none;
+  border-color: #e8e5df;
+  background: rgba(255, 255, 255, 0.72);
+}
+
 .message-list {
   width: 100%;
   max-width: 700px;
@@ -300,6 +311,113 @@
   width: min(100%, 700px);
   margin: 0 auto;
   padding: 14px 0 22px;
+}
+
+.chat-mode {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  margin: 0 0 10px 4px;
+}
+
+.mode-selector {
+  display: inline-flex;
+  flex: 0 0 auto;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #f3f2ee;
+}
+
+.mode-option {
+  padding: 5px 9px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #77736e;
+  cursor: pointer;
+  font: inherit;
+  font-size: 10px;
+}
+
+.mode-option.active {
+  background: white;
+  color: var(--accent-dark);
+  box-shadow: 0 1px 3px rgba(49, 45, 37, 0.1);
+}
+
+.mode-option:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.chat-mode p {
+  margin: 0;
+  color: #85827e;
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.mode-dialog {
+  width: min(420px, calc(100vw - 32px));
+  padding: 24px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: #fbfaf8;
+  color: var(--ink);
+  box-shadow: 0 20px 60px rgba(36, 35, 35, 0.2);
+}
+
+.mode-dialog::backdrop {
+  background: rgba(36, 35, 35, 0.36);
+  backdrop-filter: blur(2px);
+}
+
+.mode-dialog h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.4px;
+}
+
+.mode-dialog p {
+  margin: 10px 0 22px;
+  color: #77736e;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.mode-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.mode-dialog-button {
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+}
+
+.mode-dialog-cancel {
+  background: white;
+  color: #625f59;
+}
+
+.mode-dialog-confirm {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: white;
+}
+
+.mode-dialog-confirm:hover {
+  border-color: var(--accent-dark);
+  background: var(--accent-dark);
 }
 
 .context-indicator {
@@ -612,6 +730,12 @@
 
   .composer-wrap {
     padding-bottom: 15px;
+  }
+
+  .chat-mode {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 6px;
   }
 
   .composer {

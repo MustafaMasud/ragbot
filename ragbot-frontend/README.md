@@ -46,6 +46,26 @@ npm run dev
 
 Open `http://localhost:8080`. The API is expected at `http://localhost:8000`.
 
+## Run with Docker
+
+From this directory, build and run the production frontend with Compose:
+
+```bash
+docker compose up --build
+```
+
+Open `http://localhost:8080`. Stop the service with `Ctrl+C`, or run
+`docker compose down` in another terminal. The API URL is set at image build
+time; override the default (`http://localhost:8000`) when building for another
+environment:
+
+```bash
+VITE_API_BASE_URL=https://api.example.com docker compose up --build
+```
+
+Because the API URL is used by the browser, it must be reachable from the
+browser, not just from the frontend container.
+
 ## API configuration
 
 Copy the example environment file and change the API URL if needed:
@@ -57,6 +77,9 @@ cp .env.example .env
 ```dotenv
 VITE_API_BASE_URL=http://localhost:8000
 ```
+
+For Docker builds, use the `VITE_API_BASE_URL` build argument shown above;
+`.env` files are intentionally excluded from the Docker build context.
 
 Choose Pinecone to search documents already indexed by the backend, or Agent to
 ask questions about an uploaded PDF. Agent mode requires a PDF for every

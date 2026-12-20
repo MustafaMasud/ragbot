@@ -100,6 +100,12 @@ class PDFRetriever:
     async def search(
         self, query: str, limit: int = settings.pdf_result_limit
     ) -> str:
+        context, _ = await self.search_with_citations(query, limit)
+        return context
+
+    async def search_with_citations(
+        self, query: str, limit: int = settings.pdf_result_limit
+    ) -> tuple[str, list[dict[str, object]]]:
         client = AsyncClient()
         try:
             response = await client.embed(
@@ -120,9 +126,19 @@ class PDFRetriever:
             limit=limit,
         )
         if not matches:
-            return NO_RELEVANT_CONTEXT
+            return NO_RELEVANT_CONTEXT, []
 
-        return "\n\n".join(
-            f"[Page {chunk.page}; relevance {score:.3f}]\n{chunk.text}"
+        citations = [
+            {
+                "page": chunk.page,
+                "text": chunk.text,
+                "relevance": round(score, 3),
+            }
             for chunk, score in matches
+        ]
+        context = "\n\n".join(
+            f"[Page {citation['page']}; relevance {citation['relevance']:.3f}]\n"
+            f"{citation['text']}"
+            for citation in citations
         )
+        return context, citations

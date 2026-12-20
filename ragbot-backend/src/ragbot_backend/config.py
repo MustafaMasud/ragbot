@@ -57,6 +57,7 @@ class Settings:
     pinecone_result_limit: int
     ollama_chat_model: str
     ollama_embedding_model: str
+    ollama_judge_model: str | None
     pdf_retriever_cache_limit: int
     pdf_chunk_size: int
     pdf_chunk_overlap: int
@@ -84,6 +85,9 @@ def _load_settings() -> Settings:
         pinecone_result_limit=_required_int("PINECONE_RESULT_LIMIT"),
         ollama_chat_model=_required_string("OLLAMA_CHAT_MODEL"),
         ollama_embedding_model=_required_string("OLLAMA_EMBEDDING_MODEL"),
+        ollama_judge_model=(
+            os.getenv("OLLAMA_JUDGE_MODEL", "").strip() or None
+        ),
         pdf_retriever_cache_limit=_required_int("PDF_RETRIEVER_CACHE_LIMIT"),
         pdf_chunk_size=_required_int("PDF_CHUNK_SIZE"),
         pdf_chunk_overlap=_required_int("PDF_CHUNK_OVERLAP"),

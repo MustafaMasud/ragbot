@@ -1,0 +1,17 @@
+{
+  "cases": [
+    {
+      "case_id": "pinecone-grounded-answer",
+      "endpoint": "pinecone",
+      "prompt": "What does the indexed material say about <topic>?",
+      "expected_behavior": "Answer from the retrieved material only, cite each supported claim, and say when the material does not answer the question."
+    },
+    {
+      "case_id": "pdf-grounded-answer",
+      "endpoint": "agent",
+      "prompt": "What does this document say about <topic>?",
+      "expected_behavior": "Answer from the uploaded PDF only, cite the supporting page, and say when the PDF does not answer the question.",
+      "pdf_path": "./your-document.pdf"
+    }
+  ]
+}

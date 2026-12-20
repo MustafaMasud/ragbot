@@ -49,6 +49,25 @@ uv run uvicorn ragbot_backend:app --app-dir src --reload
 The service is available at `http://localhost:8000`; interactive API
 documentation is at `http://localhost:8000/docs`.
 
+## Run with Docker
+
+Docker Compose builds and runs the backend container. Ollama remains a separate
+service and must be reachable from Docker. Copy `.env.example` to `.env`, fill
+in the required settings, then download the models on the machine running
+Ollama:
+
+```bash
+ollama pull llama3.2
+ollama pull nomic-embed-text
+docker compose up --build
+```
+
+Compose publishes the API on `http://localhost:8000` and defaults
+`OLLAMA_HOST` to `http://host.docker.internal:11434`. Set `OLLAMA_HOST` in
+`.env` to override that address. Ensure Ollama accepts connections from Docker;
+the service must listen on an address reachable via that host and port.
+Stop the container with `docker compose down`.
+
 ## Dependencies with uv
 
 `pyproject.toml` is the source of truth for Python dependencies, and `uv.lock`
@@ -90,7 +109,8 @@ within the constraints in `pyproject.toml`.
 - `POST /chat/pinecone` — streams an answer grounded in the configured Pinecone
   index. Send `prompt` as form data. The endpoint searches the configured text
   field with full-text and dense scoring, then combines both ranked lists with
-  reciprocal rank fusion.
+  reciprocal rank fusion. The stream includes a final `citations` payload with
+  the Pinecone document ID, available source/page metadata, and matched text.
 - `POST /chat/agent` — streams an agent response. Send `prompt` as form data
   and optionally attach a PDF in the `file` field. Supply the same optional
   `thread_id` UUID on each request to continue a conversation; start a new
@@ -100,9 +120,49 @@ within the constraints in `pyproject.toml`.
   across threads. Changed contents are indexed again. This process-local cache
   holds up to 32 documents and is cleared when the backend restarts. A chat
   thread cannot switch to a different PDF; start a new chat to upload another
-  document.
+  document. PDF answers include a final `citations` payload with the uploaded
+  filename, matched page, relevance score, and passage text.
 
 PDF retrieval filters out passages below a cosine-similarity cutoff of `0.35`.
 If no passages meet the cutoff, the agent replies that the PDF did not contain
 relevant information. Calibrate the cutoff against representative questions
 and documents.
+
+## Offline response evaluation
+
+The offline LLM judge evaluates completed responses from both chat endpoints;
+it does not add latency to live requests or alter their answers. It scores
+groundedness, relevance, answer correctness, instruction following, reasoning
+quality, and citation support on a 1-5 scale. Each case passes only when every
+criterion meets its configured `minimum_score` (default `4`).
+
+Set `OLLAMA_JUDGE_MODEL` in `.env` to the model you want to use for judging
+(configured independently from `OLLAMA_CHAT_MODEL`), and make sure it is
+available to Ollama:
+
+```bash
+ollama pull llama3.2
+```
+
+Copy and customize the example cases with questions and expected behavior for
+your own indexed corpus and PDF:
+
+```bash
+cp evaluations/cases.example.json evaluations/cases.json
+```
+
+The `pdf_path` is relative to the case file. Start the backend, then run:
+
+```bash
+uv run ragbot-evaluate \
+  --cases evaluations/cases.json \
+  --backend-url http://localhost:8000 \
+  --output evaluation-results.json
+```
+
+The command exits with status `1` if any case misses its score threshold. The
+JSON report contains scores and judge rationales, not the full answer or
+retrieved passages. The judge receives each prompt, expected behavior, answer,
+context, and citations, so use a local Ollama instance for sensitive material.
+LLM-judge scores are estimates, not ground truth; calibrate expectations and
+thresholds with human-reviewed examples.

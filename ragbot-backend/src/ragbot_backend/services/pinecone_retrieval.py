@@ -14,17 +14,49 @@ class PineconeRetrievalError(RuntimeError):
     pass
 
 
+class PineconePassage(str):
+    def __new__(
+        cls,
+        text: str,
+        source_id: str,
+        metadata: dict[str, object] | None = None,
+    ):
+        passage = super().__new__(cls, text)
+        passage.source_id = source_id
+        passage.metadata = metadata or {}
+        return passage
+
+
+def _match_field(match: object, field: str) -> object:
+    get_field = getattr(match, "get", None)
+    if callable(get_field):
+        value = get_field(field)
+    else:
+        value = getattr(match, field, None)
+    if value is None:
+        fields = getattr(match, "fields", None)
+        if fields is None and callable(get_field):
+            fields = get_field("fields")
+        if isinstance(fields, dict):
+            value = fields.get(field)
+    return value
+
+
 def _reciprocal_rank_fusion(
     ranked_lists: list[list[object]],
     limit: int,
-) -> list[str]:
+) -> list[PineconePassage]:
     scores: dict[str, float] = {}
-    passages: dict[str, str] = {}
+    passages: dict[str, PineconePassage] = {}
 
     for matches in ranked_lists:
         seen_ids = set()
         for rank, match in enumerate(matches, start=1):
             document_id = getattr(match, "_id", None)
+            if not isinstance(document_id, str) or not document_id:
+                document_id = _match_field(match, "id")
+            if not isinstance(document_id, str) or not document_id:
+                document_id = _match_field(match, "_id")
             if not isinstance(document_id, str) or not document_id:
                 raise PineconeRetrievalError(
                     "Pinecone returned a result without a document ID."
@@ -33,25 +65,43 @@ def _reciprocal_rank_fusion(
                 continue
             seen_ids.add(document_id)
 
-            get_field = getattr(match, "get", None)
-            text = (
-                get_field(settings.pinecone_text_field)
-                if callable(get_field)
-                else getattr(match, settings.pinecone_text_field, None)
-            )
+            text = _match_field(match, settings.pinecone_text_field)
             if not isinstance(text, str) or not text.strip():
                 raise PineconeRetrievalError(
                     f"Pinecone result {document_id!r} has no usable text field."
                 )
 
             scores[document_id] = scores.get(document_id, 0.0) + 1 / (60 + rank)
-            passages.setdefault(document_id, text.strip())
+            metadata = {
+                field: value
+                for field in (
+                    "title",
+                    "source",
+                    "url",
+                    "filename",
+                    "name",
+                    "page",
+                    "page_number",
+                    "chunk",
+                    "chunk_index",
+                )
+                if isinstance(value := _match_field(match, field), (str, int, float))
+                and str(value).strip()
+            }
+            passages.setdefault(
+                document_id,
+                PineconePassage(
+                    text=text.strip(),
+                    source_id=document_id,
+                    metadata=metadata,
+                ),
+            )
 
     ordered_ids = sorted(scores, key=lambda item: -scores[item])
     return [passages[document_id] for document_id in ordered_ids[:limit]]
 
 
-def _search(query: str) -> list[str]:
+def _search(query: str) -> list[PineconePassage]:
     from ragbot_backend.db import index
 
     text_response = index.documents.search(
@@ -84,7 +134,7 @@ def _search(query: str) -> list[str]:
     )
 
 
-async def search_pinecone(query: str) -> list[str]:
+async def search_pinecone(query: str) -> list[PineconePassage]:
     try:
         passages = await asyncio.to_thread(_search, query)
     except PineconeException as error:

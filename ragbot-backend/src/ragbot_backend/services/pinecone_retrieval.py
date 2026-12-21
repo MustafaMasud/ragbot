@@ -9,9 +9,29 @@ NO_PINECONE_CONTEXT = (
     "to answer that question."
 )
 
+_PINECONE_METADATA_FIELDS = (
+    "title",
+    "source",
+    "url",
+    "filename",
+    "name",
+    "page",
+    "page_number",
+    "chunk",
+    "chunk_index",
+)
+
 
 class PineconeRetrievalError(RuntimeError):
     pass
+
+
+def _source_filename(metadata: dict[str, object]) -> str:
+    for field in ("filename", "source", "title", "name"):
+        value = metadata.get(field)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    return ""
 
 
 class PineconePassage(str):
@@ -24,6 +44,7 @@ class PineconePassage(str):
         passage = super().__new__(cls, text)
         passage.source_id = source_id
         passage.metadata = metadata or {}
+        passage.filename = _source_filename(passage.metadata)
         return passage
 
 
@@ -74,17 +95,7 @@ def _reciprocal_rank_fusion(
             scores[document_id] = scores.get(document_id, 0.0) + 1 / (60 + rank)
             metadata = {
                 field: value
-                for field in (
-                    "title",
-                    "source",
-                    "url",
-                    "filename",
-                    "name",
-                    "page",
-                    "page_number",
-                    "chunk",
-                    "chunk_index",
-                )
+                for field in _PINECONE_METADATA_FIELDS
                 if isinstance(value := _match_field(match, field), (str, int, float))
                 and str(value).strip()
             }
@@ -114,7 +125,10 @@ def _search(query: str) -> list[PineconePassage]:
                 "query": query,
             }
         ],
-        include_fields=[settings.pinecone_text_field],
+        include_fields=[
+            settings.pinecone_text_field,
+            *_PINECONE_METADATA_FIELDS,
+        ],
     )
     dense_response = index.documents.search(
         namespace=settings.pinecone_namespace,
@@ -126,7 +140,10 @@ def _search(query: str) -> list[PineconePassage]:
                 "query": query,
             }
         ],
-        include_fields=[settings.pinecone_text_field],
+        include_fields=[
+            settings.pinecone_text_field,
+            *_PINECONE_METADATA_FIELDS,
+        ],
     )
     return _reciprocal_rank_fusion(
         [text_response.matches, dense_response.matches],

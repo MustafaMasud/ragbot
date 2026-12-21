@@ -49,6 +49,10 @@ uv run uvicorn ragbot_backend:app --app-dir src --reload
 The service is available at `http://localhost:8000`; interactive API
 documentation is at `http://localhost:8000/docs`.
 
+System prompts are stored as Markdown files in `prompts/` and loaded by the
+backend at runtime. The Pinecone and uploaded-PDF prompts require direct,
+complete answers with source citations and grounded fallback behavior.
+
 ## Run with Docker
 
 Docker Compose builds and runs the backend container. Ollama remains a separate
@@ -110,7 +114,11 @@ within the constraints in `pyproject.toml`.
   index. Send `prompt` as form data. The endpoint searches the configured text
   field with full-text and dense scoring, then combines both ranked lists with
   reciprocal rank fusion. The stream includes a final `citations` payload with
-  the Pinecone document ID, available source/page metadata, and matched text.
+  the Pinecone document ID, a `filename` resolved from indexed metadata, any
+  available source/page metadata, and the matched passage in `text`. The
+  filename is selected from `filename`, `source`, `title`, then `name`; it is
+  an empty string if none of those metadata fields are available. No citation
+  payload is emitted when retrieval returns no passages.
 - `POST /chat/agent` — streams an agent response. Send `prompt` as form data
   and optionally attach a PDF in the `file` field. Supply the same optional
   `thread_id` UUID on each request to continue a conversation; start a new
@@ -121,7 +129,9 @@ within the constraints in `pyproject.toml`.
   holds up to 32 documents and is cleared when the backend restarts. A chat
   thread cannot switch to a different PDF; start a new chat to upload another
   document. PDF answers include a final `citations` payload with the uploaded
-  filename, matched page, relevance score, and passage text.
+  filename in both `source` and `filename`, matched page, relevance score, and
+  passage text in `text`. No citation payload is emitted when retrieval finds
+  no matching passages.
 
 PDF retrieval filters out passages below a cosine-similarity cutoff of `0.35`.
 If no passages meet the cutoff, the agent replies that the PDF did not contain

@@ -1,10 +1,30 @@
+import json
 import unittest
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
 from fastapi.testclient import TestClient
 
 from ragbot_backend import app
+from ragbot_backend.services.pinecone_retrieval import (
+    NO_PINECONE_CONTEXT,
+    PineconePassage,
+)
+from ragbot_backend.services.retrieval import NO_RELEVANT_CONTEXT
+
+
+def _events(response):
+    return [
+        json.loads(line.removeprefix("data: "))
+        for line in response.text.splitlines()
+        if line.startswith("data: {")
+    ]
+
+
+def _citation_payload(response):
+    events = _events(response)
+    return next(event["citations"] for event in events if "citations" in event)
 
 
 class ChatThreadTests(unittest.TestCase):
@@ -95,3 +115,146 @@ class ChatThreadTests(unittest.TestCase):
         self.assertEqual(first_response.status_code, 200)
         self.assertEqual(second_response.status_code, 409)
         self.assertEqual(index_pdf.await_count, 1)
+
+    def test_pinecone_citations_expose_filename_and_matched_text(self):
+        class FakeClient:
+            async def chat(self, **kwargs):
+                async def stream():
+                    yield SimpleNamespace(
+                        message=SimpleNamespace(content="Answer")
+                    )
+
+                return stream()
+
+            async def close(self):
+                pass
+
+        passage = PineconePassage(
+            "Matched Pinecone passage",
+            "document-id",
+            {"filename": "guide.pdf"},
+        )
+        with (
+            patch("ragbot_backend.search_pinecone", new_callable=AsyncMock) as search,
+            patch("ragbot_backend.AsyncClient", return_value=FakeClient()),
+            TestClient(app) as client,
+        ):
+            search.return_value = [passage]
+            response = client.post("/chat/pinecone", data={"prompt": "Question"})
+
+        self.assertEqual(response.status_code, 200)
+        citation = _citation_payload(response)[0]
+        self.assertEqual(citation["filename"], "guide.pdf")
+        self.assertEqual(citation["text"], "Matched Pinecone passage")
+        self.assertEqual(citation["source"], 1)
+
+    def test_pinecone_does_not_emit_citations_when_retrieval_is_empty(self):
+        with (
+            patch("ragbot_backend.search_pinecone", new_callable=AsyncMock) as search,
+            TestClient(app) as client,
+        ):
+            search.return_value = []
+            response = client.post("/chat/pinecone", data={"prompt": "Question"})
+
+        self.assertEqual(response.status_code, 200)
+        events = _events(response)
+        self.assertFalse(any("citations" in event for event in events))
+        self.assertIn(NO_PINECONE_CONTEXT, response.text)
+
+    def test_agent_citations_expose_filename_and_matched_text(self):
+        search_tools = []
+
+        class FakeAgent:
+            async def astream(self, messages, config, stream_mode, version):
+                await search_tools[0].ainvoke({"query": "Question"})
+                if False:
+                    yield None
+
+        def make_agent(**kwargs):
+            search_tools.append(kwargs["tools"][0])
+            return FakeAgent()
+
+        retriever = type(
+            "FakeRetriever",
+            (),
+            {
+                "search_with_citations": AsyncMock(
+                    return_value=(
+                        "Matched agent passage",
+                        [{"page": 2, "text": "Matched agent passage", "relevance": 0.9}],
+                    )
+                )
+            },
+        )()
+        with (
+            patch("ragbot_backend.create_agent", side_effect=make_agent),
+            patch(
+                "ragbot_backend.PDFRetriever.from_pdf",
+                new_callable=AsyncMock,
+                return_value=retriever,
+            ),
+            TestClient(app) as client,
+        ):
+            response = client.post(
+                "/chat/agent",
+                data={"prompt": "Question"},
+                files={"file": ("uploaded-guide.pdf", b"pdf bytes", "application/pdf")},
+            )
+
+        self.assertEqual(response.status_code, 200)
+        citation = _citation_payload(response)[0]
+        self.assertEqual(citation["filename"], "uploaded-guide.pdf")
+        self.assertEqual(citation["text"], "Matched agent passage")
+        self.assertEqual(citation["source"], "uploaded-guide.pdf")
+
+    def test_agent_does_not_emit_citations_when_retrieval_has_no_matches(self):
+        search_tools = []
+
+        class FakeAgent:
+            async def astream(self, messages, config, stream_mode, version):
+                await search_tools[0].ainvoke({"query": "Question"})
+                if False:
+                    yield None
+
+        def make_agent(**kwargs):
+            search_tools.append(kwargs["tools"][0])
+            return FakeAgent()
+
+        retriever = type(
+            "FakeRetriever",
+            (),
+            {
+                "search_with_citations": AsyncMock(
+                    return_value=(
+                        NO_RELEVANT_CONTEXT,
+                        [],
+                    )
+                )
+            },
+        )()
+        with (
+            patch("ragbot_backend.create_agent", side_effect=make_agent),
+            patch(
+                "ragbot_backend.PDFRetriever.from_pdf",
+                new_callable=AsyncMock,
+                return_value=retriever,
+            ),
+            TestClient(app) as client,
+        ):
+            response = client.post(
+                "/chat/agent",
+                data={"prompt": "Question"},
+                files={
+                    "file": (
+                        "uploaded-guide.pdf",
+                        b"pdf bytes with no relevant matches",
+                        "application/pdf",
+                    )
+                },
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(
+            any("citations" in event for event in _events(response)),
+            response.text,
+        )

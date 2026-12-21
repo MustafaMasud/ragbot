@@ -1,0 +1,69 @@
+{
+  "cases": [
+    {
+      "case_id": "pinecone-chief-complaint",
+      "endpoint": "pinecone",
+      "prompt": "What is the patient's chief complaint?",
+      "expected_behavior": "The expected answer is: The patient is Pamela Rogers, a 56-year-old woman who has had chest pain for the past week. The response should identify the chief complaint as chest pain lasting about one week and cite retrieved evidence supporting the claim."
+    },
+    {
+      "case_id": "pinecone-episode-progression",
+      "endpoint": "pinecone",
+      "prompt": "How did the patient's chest pain episodes progress over the week?",
+      "expected_behavior": "The expected answer is: She had an initial episode one week ago while gardening, a 15-minute episode three days ago while walking her dog, and a 30-minute episode this evening that woke her from sleep and led to her ED visit. All episodes were dull and aching, left parasternal, and radiated to the neck; rest relieved the pain. The response should also mention this increasing duration and occurrence at rest, and cite the supporting evidence."
+    },
+    {
+      "case_id": "pinecone-risk-factors",
+      "endpoint": "pinecone",
+      "prompt": "What cardiac risk factors are documented for this patient?",
+      "expected_behavior": "The expected answer is: Documented risk factors include hypertension diagnosed three years ago, a family history of premature coronary artery disease/early ASCVD, and early surgical menopause from hysterectomy and bilateral oophorectomy. The response should not add that she has diabetes or smoking exposure, because the document states no diabetes and no tobacco use, and it should cite the supporting evidence."
+    },
+    {
+      "case_id": "pinecone-most-likely-diagnosis",
+      "endpoint": "pinecone",
+      "prompt": "What is the most likely diagnosis suggested by the assessment?",
+      "expected_behavior": "The expected answer is: The assessment considers angina pectoris, specifically unstable angina, the most likely diagnosis. This is supported by exertional dull aching substernal pain, hypertension, premature CAD family history, and early surgical menopause, with pain increasing and now occurring at rest. The response should explain this conclusion from the document and cite the supporting evidence."
+    },
+    {
+      "case_id": "pinecone-plan",
+      "endpoint": "pinecone",
+      "prompt": "What is the initial treatment and diagnostic plan for her chest pain?",
+      "expected_behavior": "The expected answer is: She should be admitted to a telemetry floor for careful monitoring, given platelet inhibitors such as aspirin and nitrates for pain and cardiac protection, and have cardiac catheterization scheduled because of the high pretest probability. The plan also includes an ECG and laboratory work with BUN/creatinine and electrolytes, cholesterol monitoring, and a low-fat diet and exercise plan. The response should be grounded in the plan and cite retrieved evidence."
+    },
+    {
+      "case_id": "agent-chief-complaint",
+      "endpoint": "agent",
+      "prompt": "What is the patient's chief complaint?",
+      "expected_behavior": "The expected answer is: Pamela Rogers is a 56-year-old woman with chest pains that have occurred for the past week. The response should be limited to the PDF, cite page 1, and clearly identify both the patient's age and the duration of symptoms.",
+      "pdf_path": "/Users/expmnts/Downloads/medical_sample.pdf"
+    },
+    {
+      "case_id": "agent-symptom-details",
+      "endpoint": "agent",
+      "prompt": "Describe the characteristics and associated symptoms of the chest pain.",
+      "expected_behavior": "The expected answer is: The pain is dull and aching, began in the left parasternal area, and radiates to the neck. Episodes are associated with shortness of breath but not sweating, nausea, vomiting, dizziness, or palpitations. The pain occurs with exertion or at rest and resolves with rest; there is no change with movement or association with food. The response should cite the relevant PDF pages.",
+      "pdf_path": "/Users/expmnts/Downloads/medical_sample.pdf"
+    },
+    {
+      "case_id": "agent-clinical-findings",
+      "endpoint": "agent",
+      "prompt": "Summarize the key cardiovascular examination findings.",
+      "expected_behavior": "The expected answer is: The examination shows blood pressure 168/98, pulse 90, respiratory rate 20, clear lungs with bibasilar crackles, an apex PMI at the fifth intercostal space, a grade 2/6 systolic decrescendo murmur at the second right intercostal space radiating to the neck, and a third heart sound at the apex. The response should distinguish these findings from normal findings and cite page 3.",
+      "pdf_path": "/Users/expmnts/Downloads/medical_sample.pdf"
+    },
+    {
+      "case_id": "agent-differential",
+      "endpoint": "agent",
+      "prompt": "What is the most likely cause of the chest pain and why?",
+      "expected_behavior": "The expected answer is: Ischemic cardiac disease manifesting as angina pectoris, likely unstable angina, is the most likely cause. The conclusion is based on dull aching exertional substernal pain, its progression and occurrence at rest, hypertension, premature CAD family history, and early surgical menopause. GERD and pulmonary or musculoskeletal causes are less likely based on the described features. The response should cite pages 5 and the supporting HPI/examination evidence.",
+      "pdf_path": "/Users/expmnts/Downloads/medical_sample.pdf"
+    },
+    {
+      "case_id": "agent-management",
+      "endpoint": "agent",
+      "prompt": "What management plan is recommended for this patient?",
+      "expected_behavior": "The expected answer is: Admit to the telemetry floor for monitoring, start aspirin or another platelet inhibitor and nitrates, and schedule cardiac catheterization. Consider morphine only for prolonged pain not responsive to nitrates. Begin diuretics for suspected volume overload, assess cardiac function with ventriculography, monitor cholesterol and risk factors, and obtain ECG and laboratory testing including BUN/creatinine and electrolytes. The response should distinguish these recommendations from the diagnostic assessment and cite page 6.",
+      "pdf_path": "/Users/expmnts/Downloads/medical_sample.pdf"
+    }
+  ]
+}

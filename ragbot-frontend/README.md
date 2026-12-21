@@ -13,6 +13,7 @@ model to generate grounded answers.
 - Ask questions about existing indexed documents with Pinecone
 - Upload a PDF and ask questions about it with Agent
 - Receive responses as server-sent event streams
+- View retrieved source chunks from each response in a source-text panel
 - Suggested prompts and a responsive chat interface
 - PDF validation for the `.pdf` file extension
 

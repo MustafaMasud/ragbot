@@ -7,6 +7,13 @@ type Message = {
   id: string
   role: 'assistant' | 'user'
   text: string
+  citations: SourceCitation[]
+}
+
+type SourceCitation = {
+  fileName: string
+  source: string | number
+  text: string
 }
 
 type RequestStage = 'thinking' | 'streaming' | null
@@ -37,7 +44,7 @@ function getErrorMessage(error: unknown) {
 
 async function readChatStream(
   stream: ReadableStream<Uint8Array>,
-  onText: (text: string) => void,
+  onChunk: (text: string, citations: SourceCitation[]) => void,
   signal?: AbortSignal,
 ) {
   const reader = stream.getReader()
@@ -75,8 +82,40 @@ async function readChatStream(
       throw new Error('The chat service sent an invalid response chunk.')
     }
 
+    let citations: SourceCitation[] = []
+    if ('citations' in payload) {
+      if (!Array.isArray(payload.citations)) {
+        throw new Error('The chat service sent invalid source citations.')
+      }
+
+      citations = payload.citations.map((citation) => {
+        if (typeof citation !== 'object' || citation === null) {
+          throw new Error('The chat service sent an invalid source citation.')
+        }
+
+        const fileName =
+          'fileName' in citation && typeof citation.fileName === 'string'
+            ? citation.fileName
+            : 'filename' in citation && typeof citation.filename === 'string'
+              ? citation.filename
+              : null
+        const source = 'source' in citation ? citation.source : undefined
+        const text = 'text' in citation ? citation.text : undefined
+
+        if (
+          !fileName?.trim() ||
+          (typeof source !== 'string' && typeof source !== 'number') ||
+          typeof text !== 'string'
+        ) {
+          throw new Error('The chat service sent an invalid source citation.')
+        }
+
+        return { fileName, source, text }
+      })
+    }
+
     responseText += payload.text
-    onText(payload.text)
+    onChunk(payload.text, citations)
     return false
   }
 
@@ -117,8 +156,10 @@ function App() {
   const [threadId, setThreadId] = useState(() => crypto.randomUUID())
   const [stage, setStage] = useState<RequestStage>(null)
   const [error, setError] = useState<string | null>(null)
+  const [selectedSource, setSelectedSource] = useState<SourceCitation | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const modeDialogRef = useRef<HTMLDialogElement>(null)
+  const sourceDialogRef = useRef<HTMLDialogElement>(null)
   const endOfMessagesRef = useRef<HTMLDivElement>(null)
   const abortControllerRef = useRef<AbortController | null>(null)
   const requestInFlightRef = useRef(false)
@@ -139,9 +180,17 @@ function App() {
     if (!pendingMode && dialog.open) dialog.close()
   }, [pendingMode])
 
+  useEffect(() => {
+    const dialog = sourceDialogRef.current
+    if (!dialog) return
+
+    if (selectedSource && !dialog.open) dialog.showModal()
+    if (!selectedSource && dialog.open) dialog.close()
+  }, [selectedSource])
+
   const addMessage = (role: Message['role'], text: string) => {
     const id = crypto.randomUUID()
-    setMessages((current) => [...current, { id, role, text }])
+    setMessages((current) => [...current, { id, role, text, citations: [] }])
     return id
   }
 
@@ -154,6 +203,7 @@ function App() {
     setMessages([])
     setDraft('')
     setError(null)
+    setSelectedSource(null)
     clearSelectedFile()
     setThreadId(crypto.randomUUID())
   }
@@ -229,12 +279,16 @@ function App() {
 
       assistantMessageId = addMessage('assistant', '')
       setStage('streaming')
-      await readChatStream(data, (text) => {
+      await readChatStream(data, (text, citations) => {
         responseText += text
         setMessages((current) =>
           current.map((message) =>
             message.id === assistantMessageId
-              ? { ...message, text: message.text + text }
+              ? {
+                  ...message,
+                  text: message.text + text,
+                  citations: [...message.citations, ...citations],
+                }
               : message,
           ),
         )
@@ -319,6 +373,24 @@ function App() {
         </button>
       </header>
 
+      <dialog
+        aria-labelledby="source-dialog-title"
+        className="source-dialog"
+        onCancel={() => setSelectedSource(null)}
+        onClose={() => setSelectedSource(null)}
+        ref={sourceDialogRef}
+      >
+        <div className="source-dialog-header">
+          <h2 id="source-dialog-title">{selectedSource?.fileName}</h2>
+          <form method="dialog">
+            <button aria-label="Close source panel" className="source-dialog-close" type="submit">
+              ×
+            </button>
+          </form>
+        </div>
+        <p className="source-dialog-text">{selectedSource?.text}</p>
+      </dialog>
+
       <section className="chat-panel" aria-label="Chat with Ragbot">
         <dialog
           aria-describedby="mode-dialog-description"
@@ -388,14 +460,31 @@ function App() {
                   {message.role === 'assistant' && (
                     <span className="message-avatar" aria-hidden="true">r</span>
                   )}
-                  <p className={`message-bubble${!message.text && stage === 'streaming' ? ' typing' : ''}`}>
-                    {!message.text && stage === 'streaming' ? (
-                      <>
-                        <span className="typing-dots" aria-hidden="true"><i /><i /><i /></span>
-                        Thinking…
-                      </>
-                    ) : message.text}
-                  </p>
+                  <div className={`message-content${message.role === 'user' ? ' message-content-user' : ''}`}>
+                    <p className={`message-bubble${!message.text && stage === 'streaming' ? ' typing' : ''}`}>
+                      {!message.text && stage === 'streaming' ? (
+                        <>
+                          <span className="typing-dots" aria-hidden="true"><i /><i /><i /></span>
+                          Thinking…
+                        </>
+                      ) : message.text}
+                    </p>
+                    {message.role === 'assistant' && message.citations.length > 0 && (
+                      <nav aria-label="Sources" className="citation-links">
+                        {message.citations.map((citation, index) => (
+                          <button
+                            aria-label={`View source text from ${citation.fileName}, citation ${index + 1}`}
+                            className="citation-link"
+                            key={`${citation.source}-${index}`}
+                            onClick={() => setSelectedSource(citation)}
+                            type="button"
+                          >
+                            {citation.fileName}
+                          </button>
+                        ))}
+                      </nav>
+                    )}
+                  </div>
                 </article>
               ))}
               {stage === 'thinking' && (

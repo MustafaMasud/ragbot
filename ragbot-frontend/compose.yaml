@@ -1,5 +1,6 @@
 services:
   frontend:
+    image: ragbot-frontend
     build:
       context: .
       args:

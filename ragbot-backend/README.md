@@ -33,6 +33,17 @@ Copy `.env.example` to `.env` and set `PINECONE_API_KEY`. Runtime model,
 Pinecone, and PDF retrieval settings are loaded from `.env`; environment
 variables already set by the deployment take precedence.
 
+Set `LOG_LEVEL` to control application logging (default `INFO`). Structured JSON
+logs are written to stdout, including request IDs and privacy-safe request,
+retrieval, cache, and evaluation lifecycle fields. Logs do not include prompts,
+answers, document passages, or credentials.
+
+`PINECONE_MIN_SEMANTIC_SCORE` sets the minimum score for a Pinecone semantic
+match (default `0.60`). Results below the threshold, or without a semantic
+score, are excluded before text and semantic rankings are fused; citations are
+sent only for the remaining retrieved passages. Tune this value against your
+index and representative queries.
+
 Download the Ollama models used for chat and PDF embeddings:
 
 ```bash

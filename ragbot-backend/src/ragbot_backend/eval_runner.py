@@ -1,15 +1,20 @@
 import argparse
 import asyncio
 import json
+import time
 from pathlib import Path
 from typing import Literal, Self
 from uuid import uuid4
 
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+import structlog
 
 from ragbot_backend.config import settings
 from ragbot_backend.evaluation import CriterionAssessment, JudgeAssessment, judge_response
+from ragbot_backend.logging_config import configure_logging
+
+logger = structlog.get_logger("ragbot_backend.evaluation")
 
 
 CRITERIA = (
@@ -151,6 +156,12 @@ async def evaluate_case(
     case: EvaluationCase,
     judge_model: str,
 ) -> EvaluationResult:
+    started = time.perf_counter()
+    logger.info(
+        "evaluation_case_started",
+        case_id=case.case_id,
+        endpoint=case.endpoint,
+    )
     answer, citations = await _fetch_answer(client, case)
     context: list[str] = []
     for citation in citations:
@@ -168,7 +179,7 @@ async def evaluate_case(
     )
     criteria = {name: getattr(assessment, name) for name in CRITERIA}
     mean_score = sum(item.score for item in criteria.values()) / len(criteria)
-    return EvaluationResult(
+    result = EvaluationResult(
         case_id=case.case_id,
         passed=all(item.score >= case.minimum_score for item in criteria.values()),
         minimum_score=case.minimum_score,
@@ -176,6 +187,15 @@ async def evaluate_case(
         criteria=criteria,
         summary=assessment.summary,
     )
+    logger.info(
+        "evaluation_case_completed",
+        case_id=case.case_id,
+        endpoint=case.endpoint,
+        passed=result.passed,
+        mean_score=result.mean_score,
+        duration_ms=round((time.perf_counter() - started) * 1000, 2),
+    )
+    return result
 
 
 async def run_evaluations(
@@ -185,10 +205,24 @@ async def run_evaluations(
     judge_model: str,
 ) -> list[EvaluationResult]:
     async with httpx.AsyncClient(base_url=backend_url, timeout=None) as client:
-        return [await evaluate_case(client, case, judge_model) for case in cases]
+        results = []
+        for case in cases:
+            try:
+                results.append(await evaluate_case(client, case, judge_model))
+            except Exception as error:
+                logger.exception(
+                    "evaluation_case_failed",
+                    case_id=case.case_id,
+                    endpoint=case.endpoint,
+                    error_type=type(error).__name__,
+                )
+                raise
+        return results
 
 
 def main() -> int:
+    configure_logging(settings.log_level)
+    run_started = time.perf_counter()
     parser = argparse.ArgumentParser(
         description="Evaluate Ragbot chat responses with an Ollama LLM judge."
     )
@@ -229,6 +263,12 @@ def main() -> int:
         args.output.write_text(report + "\n", encoding="utf-8")
     else:
         print(report)
+    logger.info(
+        "evaluation_run_completed",
+        case_count=len(results),
+        passed=all(result.passed for result in results),
+        duration_ms=round((time.perf_counter() - run_started) * 1000, 2),
+    )
     return 0 if all(result.passed for result in results) else 1
 
 

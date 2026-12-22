@@ -1,8 +1,14 @@
 import asyncio
+import math
+import time
+
+import structlog
 
 from pinecone.exceptions import PineconeException
 
 from ragbot_backend.config import settings
+
+logger = structlog.get_logger("ragbot_backend.pinecone")
 
 NO_PINECONE_CONTEXT = (
     "I couldn't find relevant information in the indexed documents "
@@ -63,6 +69,19 @@ def _match_field(match: object, field: str) -> object:
     return value
 
 
+def _document_id(match: object) -> str:
+    document_id = getattr(match, "_id", None)
+    if not isinstance(document_id, str) or not document_id:
+        document_id = _match_field(match, "id")
+    if not isinstance(document_id, str) or not document_id:
+        document_id = _match_field(match, "_id")
+    if not isinstance(document_id, str) or not document_id:
+        raise PineconeRetrievalError(
+            "Pinecone returned a result without a document ID."
+        )
+    return document_id
+
+
 def _reciprocal_rank_fusion(
     ranked_lists: list[list[object]],
     limit: int,
@@ -73,15 +92,7 @@ def _reciprocal_rank_fusion(
     for matches in ranked_lists:
         seen_ids = set()
         for rank, match in enumerate(matches, start=1):
-            document_id = getattr(match, "_id", None)
-            if not isinstance(document_id, str) or not document_id:
-                document_id = _match_field(match, "id")
-            if not isinstance(document_id, str) or not document_id:
-                document_id = _match_field(match, "_id")
-            if not isinstance(document_id, str) or not document_id:
-                raise PineconeRetrievalError(
-                    "Pinecone returned a result without a document ID."
-                )
+            document_id = _document_id(match)
             if document_id in seen_ids:
                 continue
             seen_ids.add(document_id)
@@ -145,17 +156,51 @@ def _search(query: str) -> list[PineconePassage]:
             *_PINECONE_METADATA_FIELDS,
         ],
     )
+
+    eligible_ids = set()
+    for match in dense_response.matches:
+        score = _match_field(match, "_score")
+        if (
+            isinstance(score, (int, float))
+            and math.isfinite(score)
+            and score >= settings.pinecone_min_semantic_score
+        ):
+            eligible_ids.add(_document_id(match))
+
+    if not eligible_ids:
+        return []
+
+    text_matches = [
+        match
+        for match in text_response.matches
+        if _document_id(match) in eligible_ids
+    ]
+    semantic_matches = [
+        match
+        for match in dense_response.matches
+        if _document_id(match) in eligible_ids
+    ]
     return _reciprocal_rank_fusion(
-        [text_response.matches, dense_response.matches],
+        [text_matches, semantic_matches],
         limit=settings.pinecone_result_limit,
     )
 
 
 async def search_pinecone(query: str) -> list[PineconePassage]:
+    started = time.perf_counter()
     try:
         passages = await asyncio.to_thread(_search, query)
     except PineconeException as error:
-        print(f"Pinecone search failed: {error}")
+        logger.exception(
+            "pinecone_search_failed",
+            duration_ms=round((time.perf_counter() - started) * 1000, 2),
+            error_type=type(error).__name__,
+        )
         raise PineconeRetrievalError("Pinecone search failed.") from error
 
+    logger.info(
+        "pinecone_search_completed",
+        result_count=len(passages),
+        duration_ms=round((time.perf_counter() - started) * 1000, 2),
+    )
     return passages

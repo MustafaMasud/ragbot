@@ -1,5 +1,8 @@
 from dataclasses import dataclass
 from io import BytesIO
+import time
+
+import structlog
 
 from ollama import AsyncClient
 from pypdf import PdfReader
@@ -10,6 +13,8 @@ from ragbot_backend.config import settings
 from .bm25 import bm25_scores
 from .cosine import cosine_scores
 from .ranking import rank_chunks
+
+logger = structlog.get_logger("ragbot_backend.pdf")
 
 
 NO_RELEVANT_CONTEXT = (
@@ -62,6 +67,7 @@ class PDFRetriever:
 
     @classmethod
     async def from_pdf(cls, pdf_bytes: bytes) -> "PDFRetriever":
+        started = time.perf_counter()
         try:
             reader = PdfReader(BytesIO(pdf_bytes))
             if reader.is_encrypted and not reader.decrypt(""):
@@ -72,9 +78,18 @@ class PDFRetriever:
                 for chunk in _split_page(page.extract_text() or "", page_number)
             ]
         except PdfReadError as error:
+            logger.exception(
+                "pdf_parse_failed",
+                duration_ms=round((time.perf_counter() - started) * 1000, 2),
+                error_type=type(error).__name__,
+            )
             raise ValueError("The uploaded file is not a readable PDF.") from error
 
         if not chunks:
+            logger.warning(
+                "pdf_indexing_rejected",
+                reason="no_selectable_text",
+            )
             raise ValueError(
                 "No selectable text was found in the PDF. Scanned PDFs require OCR."
             )
@@ -93,8 +108,19 @@ class PDFRetriever:
             await client.close()
 
         if len(embeddings) != len(chunks):
+            logger.error(
+                "pdf_embedding_incomplete",
+                chunk_count=len(chunks),
+                embedding_count=len(embeddings),
+            )
             raise RuntimeError("Ollama returned an incomplete set of PDF embeddings.")
 
+        logger.info(
+            "pdf_retriever_built",
+            page_count=len(reader.pages),
+            chunk_count=len(chunks),
+            duration_ms=round((time.perf_counter() - started) * 1000, 2),
+        )
         return cls(chunks=chunks, embeddings=embeddings)
 
     async def search(
@@ -106,6 +132,7 @@ class PDFRetriever:
     async def search_with_citations(
         self, query: str, limit: int = settings.pdf_result_limit
     ) -> tuple[str, list[dict[str, object]]]:
+        started = time.perf_counter()
         client = AsyncClient()
         try:
             response = await client.embed(
@@ -126,6 +153,11 @@ class PDFRetriever:
             limit=limit,
         )
         if not matches:
+            logger.info(
+                "pdf_search_completed",
+                result_count=0,
+                duration_ms=round((time.perf_counter() - started) * 1000, 2),
+            )
             return NO_RELEVANT_CONTEXT, []
 
         citations = [
@@ -140,5 +172,10 @@ class PDFRetriever:
             f"[Page {citation['page']}; relevance {citation['relevance']:.3f}]\n"
             f"{citation['text']}"
             for citation in citations
+        )
+        logger.info(
+            "pdf_search_completed",
+            result_count=len(citations),
+            duration_ms=round((time.perf_counter() - started) * 1000, 2),
         )
         return context, citations

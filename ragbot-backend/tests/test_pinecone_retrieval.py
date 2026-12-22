@@ -1,3 +1,4 @@
+from dataclasses import replace
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -71,11 +72,15 @@ class PineconeReciprocalRankFusionTests(unittest.TestCase):
         self.assertEqual(passage.filename, "")
 
     def test_search_requests_source_metadata_with_text(self):
-        match = SimpleNamespace(_id="document-id", text="Matched passage")
+        match = SimpleNamespace(
+            _id="document-id",
+            _score=0.8,
+            text="Matched passage",
+        )
         with patch("ragbot_backend.db.index") as index:
             index.documents.search.return_value = SimpleNamespace(matches=[match])
 
-            _search("question")
+            passages = _search("question")
 
         expected_fields = [
             settings.pinecone_text_field,
@@ -90,8 +95,38 @@ class PineconeReciprocalRankFusionTests(unittest.TestCase):
             "chunk_index",
         ]
         self.assertEqual(index.documents.search.call_count, 2)
+        self.assertEqual(passages, ["Matched passage"])
         for call in index.documents.search.call_args_list:
             self.assertEqual(call.kwargs["include_fields"], expected_fields)
+
+    def test_search_filters_semantic_results_below_minimum_score(self):
+        text_matches = [
+            SimpleNamespace(_id="above", text="Above threshold"),
+            SimpleNamespace(_id="boundary", text="At threshold"),
+            SimpleNamespace(_id="below", text="Below threshold"),
+            SimpleNamespace(_id="missing-score", text="Missing score"),
+        ]
+        semantic_matches = [
+            SimpleNamespace(_id="above", _score=0.75, text="Above threshold"),
+            SimpleNamespace(_id="boundary", _score=0.6, text="At threshold"),
+            SimpleNamespace(_id="below", _score=0.59, text="Below threshold"),
+            SimpleNamespace(_id="missing-score", text="Missing score"),
+        ]
+        with (
+            patch(
+                "ragbot_backend.services.pinecone_retrieval.settings",
+                replace(settings, pinecone_min_semantic_score=0.6),
+            ),
+            patch("ragbot_backend.db.index") as index,
+        ):
+            index.documents.search.side_effect = [
+                SimpleNamespace(matches=text_matches),
+                SimpleNamespace(matches=semantic_matches),
+            ]
+
+            passages = _search("question")
+
+        self.assertEqual(passages, ["Above threshold", "At threshold"])
 
 
 if __name__ == "__main__":

@@ -33,6 +33,16 @@ def _required_float(name: str) -> float:
         raise ValueError(f"{name} must be a number.") from error
 
 
+def _optional_float(name: str, default: float) -> float:
+    value = os.getenv(name)
+    if value is None:
+        return default
+    try:
+        return float(value)
+    except ValueError as error:
+        raise ValueError(f"{name} must be a number.") from error
+
+
 def _required_bool(name: str) -> bool:
     value = _required_string(name).lower()
     if value not in {"true", "false"}:
@@ -49,12 +59,14 @@ def _required_list(name: str) -> tuple[str, ...]:
 
 @dataclass(frozen=True)
 class Settings:
+    log_level: str
     pinecone_api_key: str | None
     pinecone_index_name: str
     pinecone_namespace: str
     pinecone_text_field: str
     pinecone_fetch_limit: int
     pinecone_result_limit: int
+    pinecone_min_semantic_score: float
     ollama_chat_model: str
     ollama_embedding_model: str
     ollama_judge_model: str | None
@@ -76,13 +88,26 @@ class Settings:
 
 def _load_settings() -> Settings:
     api_key = os.getenv("PINECONE_API_KEY")
+    log_level = os.getenv("LOG_LEVEL", "INFO").strip().upper()
+    supported_log_levels = {"CRITICAL", "ERROR", "WARNING", "INFO", "DEBUG", "NOTSET"}
+    if log_level not in supported_log_levels:
+        raise ValueError(
+            "LOG_LEVEL must be one of: "
+            + ", ".join(sorted(supported_log_levels))
+            + "."
+        )
     settings = Settings(
+        log_level=log_level,
         pinecone_api_key=api_key.strip() if api_key and api_key.strip() else None,
         pinecone_index_name=_required_string("PINECONE_INDEX_NAME"),
         pinecone_namespace=_required_string("PINECONE_NAMESPACE"),
         pinecone_text_field=_required_string("PINECONE_TEXT_FIELD"),
         pinecone_fetch_limit=_required_int("PINECONE_FETCH_LIMIT"),
         pinecone_result_limit=_required_int("PINECONE_RESULT_LIMIT"),
+        pinecone_min_semantic_score=_optional_float(
+            "PINECONE_MIN_SEMANTIC_SCORE",
+            0.60,
+        ),
         ollama_chat_model=_required_string("OLLAMA_CHAT_MODEL"),
         ollama_embedding_model=_required_string("OLLAMA_EMBEDDING_MODEL"),
         ollama_judge_model=(
@@ -119,6 +144,10 @@ def _load_settings() -> Settings:
     if settings.pinecone_result_limit > settings.pinecone_fetch_limit:
         raise ValueError(
             "PINECONE_RESULT_LIMIT cannot exceed PINECONE_FETCH_LIMIT."
+        )
+    if not 0 <= settings.pinecone_min_semantic_score <= 1:
+        raise ValueError(
+            "PINECONE_MIN_SEMANTIC_SCORE must be between 0 and 1."
         )
     if not 0 <= settings.pdf_chunk_overlap < settings.pdf_chunk_size:
         raise ValueError(

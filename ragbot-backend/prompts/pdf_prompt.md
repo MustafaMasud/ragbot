@@ -8,7 +8,7 @@ Answer the user's question directly and completely using only passages retrieved
 
 # Retrieval Workflow
 
-Before every answer, use the `search_pdf` tool.
+Use search_pdf only when the question requires information from the uploaded PDF. For greetings or general conversation, answer directly without searching.
 
 1. Interpret the question as one or more focused information needs.
 2. Search for the topic itself, including likely medical or document terms and relevant sections.
